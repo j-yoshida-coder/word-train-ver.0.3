@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>英単語学習アプリ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f0f0;
+        }
+        .tab-button.active {
+            background-color: #007BFF;
+            color: white;
+        }
+        .container {
+            min-height: 400px;
+        }
+        .word-display {
+            min-height: 150px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4 bg-gray-100">
+
+    <div class="container bg-white p-8 rounded-xl shadow-lg w-full max-w-2xl text-center">
+        <h1 class="text-3xl font-bold text-gray-800 mb-4">英単語学習アプリ</h1>
+
+        <div class="flex justify-center mb-6">
+            <button id="inputTab" class="tab-button px-6 py-2 rounded-l-lg font-medium transition-colors duration-200 active" onclick="showTab('input-section')">学習したい語彙を選ぶ</button>
+            <button id="learnTab" class="tab-button px-6 py-2 rounded-r-lg font-medium transition-colors duration-200" onclick="showTab('learn-section')">フラッシュカードで学習する</button>
+        </div>
+
+        <div id="input-section" class="tab-content">
+            <p class="text-gray-600 mb-4">Excelなどの表から、A列に英単語、B列に語義（意味）の形式でデータをコピーして、下のテキストエリアに貼り付けてください。</p>
+            <textarea id="dataInput" class="w-full h-40 p-3 mb-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="例：
+apple	りんご
+book	本
+dog	犬"></textarea>
+            <button onclick="loadWords()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50">データを読み込む</button>
+            <p id="message" class="mt-4 font-medium"></p>
+        </div>
+
+        <div id="learn-section" class="tab-content hidden">
+            <div id="wordCard" class="word-display text-4xl font-bold text-gray-700 mb-8 p-6 border-2 border-dashed border-gray-300 rounded-xl bg-white shadow-inner">
+                データがありません
+            </div>
+            <div class="controls flex justify-center items-center gap-4">
+                <button onclick="toggleWord()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-colors duration-200">日本語↔英語</button>
+                <button onclick="nextWord()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-colors duration-200">次の単語</button>
+                <button onclick="speakWord(1.0)" class="speaker-button bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg transition-colors duration-200">音声</button>
+                <button onclick="speakWord(0.6)" class="speaker-button bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-lg transition-colors duration-200">ゆっくり音声</button>
+            </div>
+            <p id="counter" class="mt-4 text-gray-500 text-sm"></p>
+        </div>
+    </div>
+
+    <script>
+        let words = [];
+        let currentWordIndex = 0;
+        let isEnglish = true;
+        
+        const dataInput = document.getElementById('dataInput');
+        const wordCard = document.getElementById('wordCard');
+        const messageDisplay = document.getElementById('message');
+        const inputSection = document.getElementById('input-section');
+        const learnSection = document.getElementById('learn-section');
+        const counterDisplay = document.getElementById('counter');
+        const inputTab = document.getElementById('inputTab');
+        const learnTab = document.getElementById('learnTab');
+
+        // ページ読み込み時にキャッシュからデータを読み込む
+        window.onload = function() {
+            const cachedData = localStorage.getItem('vocabularyData');
+            if (cachedData) {
+                try {
+                    // 新しいデータ形式に対応
+                    words = JSON.parse(cachedData);
+                    if (words.length > 0) {
+                        dataInput.value = words.map(word => `${word.english}\t${word.japanese}`).join('\n');
+                        currentWordIndex = 0;
+                        isEnglish = true;
+                        displayCurrentWord();
+                        showTab('learn-section');
+                        showMessage('キャッシュから語彙データを読み込みました。', 'success');
+                    }
+                } catch (e) {
+                    console.error("Failed to parse cached data:", e);
+                    localStorage.removeItem('vocabularyData');
+                }
+            }
+        };
+
+        function showTab(tabId) {
+            inputSection.classList.add('hidden');
+            learnSection.classList.add('hidden');
+            document.getElementById(tabId).classList.remove('hidden');
+
+            inputTab.classList.remove('active');
+            learnTab.classList.remove('active');
+            document.getElementById(tabId === 'input-section' ? 'inputTab' : 'learnTab').classList.add('active');
+        }
+
+        function loadWords() {
+            const data = dataInput.value.trim();
+            if (!data) {
+                showMessage('データを貼り付けてから「データを読み込む」ボタンを押してください。', 'error');
+                return;
+            }
+
+            words = data.split('\n').map(line => {
+                const parts = line.split(/[\t]/); // タブで分割
+                // 英単語と語義の2つを期待
+                return { 
+                    english: parts[0] ? parts[0].trim() : '', 
+                    japanese: parts[1] ? parts[1].trim() : ''
+                };
+            }).filter(word => word.english && word.japanese);
+
+            if (words.length > 0) {
+                showMessage(`単語を${words.length}件読み込みました。`, 'success');
+                // キャッシュに保存
+                localStorage.setItem('vocabularyData', JSON.stringify(words));
+                currentWordIndex = 0;
+                isEnglish = true;
+                displayCurrentWord();
+                speakWord(1.0); // 自動再生
+                showTab('learn-section'); // データを読み込んだら学習タブに自動で移動
+            } else {
+                showMessage('有効な単語データが見つかりませんでした。データ形式を確認してください。', 'error');
+            }
+        }
+
+        function displayCurrentWord() {
+            if (words.length === 0) {
+                wordCard.innerHTML = 'データがありません';
+                counterDisplay.textContent = '';
+                return;
+            }
+            const currentWord = words[currentWordIndex];
+            if (isEnglish) {
+                wordCard.innerHTML = currentWord.english;
+            } else {
+                wordCard.innerHTML = currentWord.japanese;
+            }
+            counterDisplay.textContent = `${currentWordIndex + 1} / ${words.length}`;
+        }
+
+        function toggleWord() {
+            isEnglish = !isEnglish;
+            displayCurrentWord();
+            if (isEnglish) { // 英単語に切り替わった時に音声再生
+                speakWord(1.0);
+            }
+        }
+
+        function nextWord() {
+            if (words.length === 0) return;
+            currentWordIndex = (currentWordIndex + 1) % words.length;
+            isEnglish = true; // 次の単語に進む際は英単語から表示
+            displayCurrentWord();
+            speakWord(1.0); // 自動再生
+        }
+
+        function speakWord(rate = 1.0) {
+            if (words.length === 0) return;
+            const currentWord = words[currentWordIndex].english;
+            if (currentWord) {
+                const speech = new SpeechSynthesisUtterance(currentWord);
+                speech.lang = 'en-US';
+                speech.rate = rate;
+                window.speechSynthesis.speak(speech);
+            }
+        }
+
+        function showMessage(msg, type = 'error') {
+            messageDisplay.textContent = msg;
+            messageDisplay.style.color = type === 'success' ? '#28a745' : '#d9534f';
+        }
+    </script>
+</body>
+</html>
